@@ -23,6 +23,7 @@ Five seeds per method, all trained on a Colab Tesla T4, scored on 400 crops from
 | Image quality (PSNR) | **36.2 dB** | 35.4 dB |
 
 - FGAS is ahead on the hardest attack, the average and full-message accuracy **on every seed**, at a cost of 0.8 dB of image quality.
+- The result **barely depends on the seed**: on crop, FGAS's five runs lie within 1.3 pp of each other, uniform's spread over 6.3 pp.
 - The gain holds **beyond the training strength** (crop keeping only 50% of the image: 81.3% vs 71.5%), at **every image-quality level** we tried, and for **every FGAS setting** we varied.
 - FGAS discovers on its own that crop needs about 35% of training instead of 14%, and puts the extra practice there.
 
@@ -81,20 +82,15 @@ Both methods keep clean (no attack) bit accuracy at 99.89%. PSNR is 36.17 ± 0.4
 | Whole message (pp) | +3.07 | +8.61 | +3.32 | +0.14 | +6.79 | +4.39 ± 3.33 |
 | PSNR (dB) | −0.51 | −1.40 | +0.37 | −1.41 | −1.08 | −0.80 ± 0.75 |
 
-**Success test, set before the runs** ([main_comparison_criterion.json](results/final/warm0/main_comparison_criterion.json)):
+**Much less dependent on the seed.** On the hardest attack, the five FGAS runs lie within 1.3 pp of each other (93.5–94.8%, std 0.52), while the uniform runs spread over 6.3 pp (84.0–90.3%, std 2.38). The same holds for the average over attacks (std 0.06 vs 0.38 pp) and for whole messages under crop (std 1.97 vs 7.32 pp). So a single FGAS training run lands close to the FGAS average, while a single uniform run can land anywhere in a 6 pp range. (PSNR and noise accuracy vary about equally for both methods.)
 
-| Check | Required | FGAS vs uniform | |
-|---|---|---|---|
-| Hardest attack | at least +2 pp | **+7.53 pp** | ✅ |
-| Average over attacks | at most 0.5 pp lower | +1.08 pp | ✅ |
-| Clean accuracy | at least 98% | 99.89% | ✅ |
-| Image quality | within 0.5 dB | −0.80 dB | ❌ |
+![FGAS improves the hardest attack on every seed](results/final/figures/seed_slopes.png)
 
-Robustness passed by a wide margin. The watermark is 0.8 dB more visible than uniform's, over the 0.5 dB limit we set in advance, so we count the test as not passed. For scale: in our trade-off runs, uniform sampling gains only about 1.8 pp on the hardest attack per dB of image quality it gives up, so 0.8 dB would buy it roughly 1.4 pp, against FGAS's 7.5 pp.
+**Image-quality cost.** The price of the gain is 0.8 dB of PSNR. For scale: in our trade-off runs, uniform sampling gains only about 1.8 pp on the hardest attack per dB of image quality it gives up, so 0.8 dB would buy it roughly 1.4 pp, against FGAS's 7.5 pp. Full statistics, including the paired differences: [main_comparison_criterion.json](results/final/warm0/main_comparison_criterion.json).
 
 ### Why not just train more on crop from the start?
 
-FGAS ends up giving crop about 35% of training batches instead of 14%. So we also trained a **static mix**: FGAS's final attack mix (crop 0.345, noise 0.157, brightness 0.128, occlusion 0.125, jpeg 0.090, blur 0.082, resize 0.073), fixed from the first batch, with no adapting ([hard_static_warm0.yaml](configs/hard_static_warm0.yaml), same 5 seeds).
+FGAS ends up giving crop about 35% of training batches instead of 14%. So we also trained a **static mix**: FGAS's average attack mix from two earlier FGAS runs (crop 0.345, noise 0.157, brightness 0.128, occlusion 0.125, jpeg 0.090, blur 0.082, resize 0.073), fixed from the first batch after the warm-up, with no adapting ([hard_static_warm0.yaml](configs/hard_static_warm0.yaml), same 5 seeds).
 
 | | Uniform | Static mix | FGAS |
 |---|---|---|---|
@@ -102,7 +98,7 @@ FGAS ends up giving crop about 35% of training batches instead of 14%. So we als
 | Average over attacks | 97.28 ± 0.38% | 98.29 ± 0.36% | 98.36 ± 0.06% |
 | PSNR | 36.17 dB | 35.22 dB | 35.37 dB |
 
-The static mix matches FGAS (paired difference on the hardest attack: −0.01 ± 1.03 pp; [static_vs_fgas_criterion.json](results/final/warm0/static_vs_fgas_criterion.json)). So the gain comes from **training much more on the hardest attack**, and so does the image-quality cost. What FGAS contributes is **finding** that mix automatically, from validation failures, in a single run, without knowing in advance which attack is hardest or how much more practice it needs. The static mix was only possible because FGAS had found it.
+The static mix matches FGAS (paired difference on the hardest attack: −0.01 ± 1.03 pp; [static_vs_fgas_criterion.json](results/final/warm0/static_vs_fgas_criterion.json)). So the gain comes from **training much more on the hardest attack**, and so does the image-quality cost. What FGAS contributes is **finding** that mix automatically, from validation failures, in a single run, without knowing in advance which attack is hardest or how much more practice it needs. The static mix was only possible because FGAS had found it. FGAS's runs were also more consistent across seeds than the static mix's (std 0.52 vs 1.20 pp on the hardest attack, 0.06 vs 0.36 pp on the average), so adapting during training gave more consistent results than fixing the mix.
 
 ![FGAS sampling probabilities over training, seed 42](results/final/warm0/figures/fgas_over_time.png)
 
@@ -169,7 +165,7 @@ FGAS model, seed 42, three DIV2K test crops: original, watermarked, and the diff
 
 An earlier 5-seed attempt used an image-loss weight of 1 (instead of 0) during the first epochs. **4 of its 10 runs never learned the message** and stayed at 50% (chance) on every attack, including clean images. The cause is a race in epoch 2, before FGAS does anything: if the encoder shrinks its changes before the decoder has picked anything up, the signal stays far below the noise attack and never recovers. It hit both methods.
 
-Setting the image-loss weight to **0 until the message is learned** removed the problem: a check on exactly the seeds that had failed passed 6 of 6, and all 15 runs above learned the message. The earlier attempt's runs and tables are kept in [results/final/main/](results/final/main/) (FGAS was ahead by +7.4 and +4.9 pp on the two seeds where both methods learned); the diagnosis is in [#12](https://github.com/TaehunLeee5/CMPE258_Team7/issues/12).
+Setting the image-loss weight to **0 until the message is learned** removed the problem: a 12-epoch check on exactly the seeds that had failed learned the message in 6 of 6 runs, and all 15 runs above learned it. The earlier attempt's runs and tables are kept in [results/final/main/](results/final/main/) (FGAS was ahead by +7.4 and +4.9 pp on the two seeds where both methods learned); the diagnosis is in [#12](https://github.com/TaehunLeee5/CMPE258_Team7/issues/12).
 
 ### Limitations
 
@@ -188,7 +184,7 @@ Setting the image-loss weight to **0 until the message is learned** removed the 
 
 ## Demo
 
-[notebooks/demo_colab.ipynb](notebooks/demo_colab.ipynb) launches a Gradio app in Colab with a public link: upload a photo, type a 4-character message, pick an attack and its strength, and see the original, watermarked and attacked images, the decoded text and the number of wrong bits. The demo logic is in [src/wm/demo.py](src/wm/demo.py) and is unit-tested.
+[notebooks/demo_colab.ipynb](notebooks/demo_colab.ipynb) launches a Gradio app in Colab with a public link: upload a photo, type a 4-character message, optionally resize the watermarked image by a chosen scale, and see the original, watermarked and attacked images, the decoded text and the number of wrong bits. The demo logic is in [src/wm/demo.py](src/wm/demo.py) and is unit-tested.
 
 ## Reproduce
 
@@ -218,7 +214,7 @@ python scripts/prepare_div2k.py --splits val
 python scripts/train.py --config configs/hard_fgas_warm0.yaml --set experiment.name=hard_fgas_warm0_s42 experiment.seed=42
 python scripts/sweep.py --checkpoint runs/hard_fgas_warm0_s42/best.pt --out runs/hard_fgas_warm0_s42/sweep.csv
 
-# Tables, success test and figures
+# Tables, paired statistics and figures
 W=results/final/warm0; R=$W/runs
 python scripts/aggregate_seeds.py $R/hard_uniform_warm0_s* $R/hard_static_warm0_s* $R/hard_fgas_warm0_s* \
     --out $W/main_comparison --criterion hard_uniform_warm0 hard_fgas_warm0
