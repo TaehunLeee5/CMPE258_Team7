@@ -1,6 +1,6 @@
 """Attack-wise evaluation of a trained checkpoint (independent of training).
 
-    python scripts/evaluate.py --checkpoint runs/baseline_uniform/best.pt --out results/baseline_eval.json
+    python scripts/evaluate.py --checkpoint runs/hard_fgas_warm0_s42/best.pt --split test --out runs/hard_fgas_warm0_s42/test_eval.json
 
 The model/data/attack settings stored in the checkpoint are used, so results
 match training-time validation. Use --set to change e.g. data paths on another

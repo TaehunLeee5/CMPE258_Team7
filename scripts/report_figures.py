@@ -1,33 +1,34 @@
 """Report figures built from committed result artifacts.
 
-    python scripts/report_figures.py                 # all figures -> results/figures/
-    python scripts/report_figures.py --only architecture fgas_probs
+    python scripts/report_figures.py --only key_metrics method_bars per_run_strip \
+        --groups hard_uniform_warm0 hard_fgas_warm0          # main result -> results/final/figures/
+    python scripts/report_figures.py --only trade_off ablations --hard-dir results/final/variants \
+        --out-dir results/final/variants/figures
 
-Figures (DIV2K baseline):
-  architecture     pipeline diagram (encoder -> sampled attack -> decoder, FGAS loop)
-  pipeline         the same diagram for the hardened benchmark (7 attacks, image-loss weight 0 -> 200)
-  robustness       per-attack bit / full-message accuracy (results/baseline_eval.json)
-  training_curves  accuracy, PSNR and image-loss weight per epoch (results/baseline_uniform/metrics.csv)
-  fgas_probs       uniform vs FGAS sampling probabilities (results/fgas_update.csv)
-  attack_examples  one validation crop: cover, watermarked, and each attack
-                   (needs results/baseline_uniform/best.pt and the prepared DIV2K cache)
-
-Figures (hardened benchmark, from --hard-dir, default results/checkin3; skipped if missing):
-  method_bars          uniform vs FGAS bit accuracy per attack, mean +- std over seeds
-                       (main_comparison.csv from scripts/aggregate_seeds.py)
-  per_run_strip        bit accuracy of every run per attack, one dot per seed, median per method
+Main results (from --hard-dir, default results/final/warm0; skipped if missing):
   key_metrics          worst-case, crop full-message, mean and full-message accuracy per method
-                       (main_comparison.csv); --groups restricts the methods shown
+                       (main_comparison.csv from scripts/aggregate_seeds.py); --groups restricts the methods
+  method_bars          bit accuracy per attack, mean +- std over seeds (main_comparison.csv)
+  per_run_strip        bit accuracy of every run per attack, one dot per seed, median per method
                        (per_run.csv from scripts/aggregate_seeds.py --no-group)
-  fgas_over_time       FGAS sampling probabilities over training (runs/hard_fgas_s42/fgas_history.json,
-                       or runs/hard_fgas_warm0_s42 in the fixed-warm-up results)
+  fgas_over_time       FGAS sampling probabilities over training (runs/hard_fgas_warm0_s42/fgas_history.json,
+                       or runs/hard_fgas_s42)
   trade_off            worst-case and mean attacked accuracy vs test PSNR across image-loss
                        weights 100 / 200 / 400, one line per method; weight 200 = runs/hard_<m>_s*
                        (mean +- std over seeds), 100 / 400 = <variants-dir>/runs/hard_<m>_w<w>_s*
   ablations            worst-case and mean accuracy per FGAS variant (<variants-dir>/runs/
                        hard_fgas_<variant>_s42), reference lines for uniform and FGAS at seed 42
   new_attack_examples  JPEG, crop, occlusion, real JPEG and combo on a watermarked crop
-                       (runs/hard_uniform_s42/best.pt and the prepared DIV2K test images)
+                       (runs/<run>/best.pt and the prepared DIV2K test images)
+  pipeline             architecture diagram of the final setup (7 attacks, image-loss weight 0 -> 200)
+
+Early DIV2K baseline (development history, from results/archive/div2k_baseline):
+  architecture     pipeline diagram of the early 4-attack setup
+  robustness       per-attack bit / full-message accuracy (baseline_eval.json)
+  training_curves  accuracy, PSNR and image-loss weight per epoch (baseline_uniform/metrics.csv)
+  fgas_probs       uniform vs FGAS sampling probabilities (fgas_update.csv)
+  attack_examples  one validation crop: cover, watermarked, and each attack
+                   (needs baseline_uniform/best.pt and the prepared DIV2K cache)
 """
 
 import argparse
@@ -48,6 +49,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 RESULTS = ROOT / "results"
+BASELINE = RESULTS / "archive" / "div2k_baseline"  # early DIV2K baseline
 ATTACKS = ["noise", "blur", "brightness", "resize"]
 # Categorical slots 1-3 of a palette validated for colour-blind separation (all pairs), plus chart chrome.
 COLORS = {"uniform": "#2a78d6", "fgas": "#eb6834", "static": "#1baf7a",
@@ -139,7 +141,7 @@ def _diagram(out_dir, name, cover_body, attack_body, loss_body, legend):
 
 
 def robustness(out_dir):
-    ev = json.loads((RESULTS / "baseline_eval.json").read_text())
+    ev = json.loads((BASELINE / "baseline_eval.json").read_text())
     names = ["clean"] + ATTACKS
     bit = [100 * ev["attacks"][n]["bit_acc"] for n in names]
     msg = [100 * ev["attacks"][n]["msg_acc"] for n in names]
@@ -168,9 +170,9 @@ def _read_csv(path):
 
 
 def training_curves(out_dir):
-    rows = _read_csv(RESULTS / "baseline_uniform" / "metrics.csv")
+    rows = _read_csv(BASELINE / "baseline_uniform" / "metrics.csv")
     ep = [int(r["epoch"]) for r in rows]
-    best = json.loads((RESULTS / "baseline_eval.json").read_text())["epoch"]
+    best = json.loads((BASELINE / "baseline_eval.json").read_text())["epoch"]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 3.6))
     a1.plot(ep, [100 * float(r["train_bit_acc"]) for r in rows], label="Train (sampled attack)", color="#718096")
     a1.plot(ep, [100 * float(r["val_mean_attacked_bit_acc"]) for r in rows], label="Val, mean over 4 attacks",
@@ -206,7 +208,7 @@ def training_curves(out_dir):
 
 
 def fgas_probs(out_dir):
-    rows = _read_csv(RESULTS / "fgas_update.csv")
+    rows = _read_csv(BASELINE / "fgas_update.csv")
     names = [r["attack"] for r in rows]
     old = [100 * float(r["old_prob"]) for r in rows]
     new = [100 * float(r["new_prob"]) for r in rows]
@@ -244,13 +246,13 @@ def attack_examples(out_dir, index=100):
 
     from wm.models import build_model
 
-    ckpt = torch.load(RESULTS / "baseline_uniform" / "best.pt", map_location="cpu", weights_only=False)
+    ckpt = torch.load(BASELINE / "baseline_uniform" / "best.pt", map_location="cpu", weights_only=False)
     cfg = ckpt["cfg"]
     set_seed(cfg["experiment"]["seed"])
     model = build_model(cfg)
     model.load_state_dict(ckpt["model"])
     model.eval()
-    ev = json.loads((RESULTS / "baseline_eval.json").read_text())
+    ev = json.loads((BASELINE / "baseline_eval.json").read_text())
     attacks = build_attacks(ATTACKS, cfg["attacks"]["params"])
     cover = build_val_dataset(cfg)[index].unsqueeze(0)
     message = torch.randint(0, 2, (1, cfg["message"]["length"]), generator=torch.Generator().manual_seed(7)).float()
@@ -275,7 +277,7 @@ def attack_examples(out_dir, index=100):
     _save(fig, out_dir, "attack_examples")
 
 
-HARD_DIR = RESULTS / "checkin3"
+HARD_DIR = RESULTS / "final" / "warm0"
 VARIANTS_DIR = RESULTS / "final" / "variants"
 WEIGHTS = (100, 200, 400)
 ABLATIONS = {"floor002": "floor 0.02", "floor010": "floor 0.10", "int1": "update every epoch",
@@ -532,7 +534,7 @@ def ablations(out_dir):
     _save(fig, out_dir, "ablations")
 
 
-def new_attack_examples(out_dir, run="hard_uniform_s42", index=10):
+def new_attack_examples(out_dir, run="hard_fgas_warm0_s42", index=10):
     import torch
 
     from wm.attacks import build_attacks
@@ -588,7 +590,7 @@ def main():
     global HARD_DIR, VARIANTS_DIR
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="*", choices=sorted(FIGURES), default=sorted(FIGURES))
-    parser.add_argument("--out-dir", default=str(RESULTS / "figures"))
+    parser.add_argument("--out-dir", default=str(RESULTS / "final" / "figures"))
     parser.add_argument("--hard-dir", default=str(HARD_DIR), help="collected hardened-benchmark results")
     parser.add_argument("--variants-dir", default=str(VARIANTS_DIR),
                         help="image-weight and FGAS-variant runs (trade_off, ablations)")

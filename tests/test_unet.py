@@ -37,6 +37,6 @@ def test_unet_shape_range_and_message_gradient(small_cfg, side):
 
 
 def test_default_encoder_loads_existing_checkpoint():
-    checkpoint = ROOT / "results/checkin3/runs/hard_fgas_s42/best.pt"
+    checkpoint = ROOT / "results/final/main/runs/hard_fgas_s42/best.pt"
     model = load_model(checkpoint)
     assert isinstance(model.encoder, Encoder)

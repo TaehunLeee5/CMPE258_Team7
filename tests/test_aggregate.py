@@ -110,7 +110,7 @@ def test_mean_msg_acc_uses_config_train_attacks_for_old_jsons(tmp_path):
 
 
 def test_seed42_reproduces_committed_comparison(tmp_path):
-    runs_dir = Path(__file__).resolve().parents[1] / "results" / "checkin3" / "runs"
+    runs_dir = Path(__file__).resolve().parents[1] / "results" / "final" / "main" / "runs"
     dirs = [runs_dir / "hard_uniform_s42", runs_dir / "hard_fgas_s42"]
     if not all((d / "best_test_eval.json").is_file() for d in dirs):
         pytest.skip("committed seed-42 runs not available")

@@ -1,7 +1,6 @@
 """Render original, watermarked, and amplified-difference crops.
 
-    python scripts/figure1.py --checkpoint results/baseline_uniform/best.pt
-    python scripts/figure1.py --checkpoint results/checkin3/runs/hard_fgas_s42/best.pt         --split test --out results/final/main/figures/figure1.png
+    python scripts/figure1.py --split test --indices 0 150 300 --out results/final/figures/figure1.png
 
 --split val uses the run's validation crops; --split test uses the held-out test
 crops (data.test, DIV2K for the hardened runs), so the figure needs no COCO data.
@@ -25,7 +24,7 @@ from wm.models import build_model  # noqa: E402
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--checkpoint", default="results/baseline_uniform/best.pt")
+    parser.add_argument("--checkpoint", default="results/final/warm0/runs/hard_fgas_warm0_s42/best.pt")
     parser.add_argument("--out", default="results/figure1.png")
     parser.add_argument("--indices", nargs="+", type=int, default=[0, 100, 200])
     parser.add_argument("--split", choices=("val", "test"), default="val")

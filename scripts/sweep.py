@@ -1,7 +1,7 @@
 """Attack severity sweep on the held-out DIV2K test set (Figure 5).
 
-    python scripts/sweep.py --checkpoint runs/hard_uniform_s42/best.pt --out runs/hard_uniform_s42/sweep.csv
-    python scripts/sweep.py --plot runs/hard_*_s*/sweep.csv --out results/checkin3/figures/severity_sweep.png
+    python scripts/sweep.py --checkpoint runs/hard_fgas_warm0_s42/best.pt --out runs/hard_fgas_warm0_s42/sweep.csv
+    python scripts/sweep.py --plot runs/hard_*_s*/sweep.csv --out results/final/warm0/figures/severity_sweep.png
 
 Sweep mode evaluates one checkpoint under every level of `attacks.sweep` (a list
 of parameter dicts per attack, mild to beyond the training strength). Each
