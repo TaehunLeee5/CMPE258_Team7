@@ -1,7 +1,7 @@
 """Attack severity sweep on the held-out DIV2K test set (Figure 5).
 
-    python scripts/sweep.py --checkpoint runs/hard_uniform_s42/best.pt --out runs/hard_uniform_s42/sweep.csv
-    python scripts/sweep.py --plot runs/hard_*_s*/sweep.csv --out results/checkin3/figures/severity_sweep.png
+    python scripts/sweep.py --checkpoint runs/hard_fgas_warm0_s42/best.pt --out runs/hard_fgas_warm0_s42/sweep.csv
+    python scripts/sweep.py --plot runs/hard_*_s*/sweep.csv --out results/final/warm0/figures/severity_sweep.png
 
 Sweep mode evaluates one checkpoint under every level of `attacks.sweep` (a list
 of parameter dicts per attack, mild to beyond the training strength). Each
@@ -31,8 +31,15 @@ sys.path.insert(0, str(ROOT / "src"))
 
 SEED_SUFFIX = re.compile(r"_s\d+$")
 COLUMNS = ["method", "seed", "attack", "level_idx", "level", "bit_acc", "msg_acc"]
-METHOD_COLORS = [("fgas_p2", "#dd8a2c"), ("fgas", "#c0392b"), ("uniform", "#9aa5b1"), ("baseline", "#9aa5b1")]
-FALLBACK_COLORS = ["#2b6cb0", "#2f855a", "#6b46c1", "#b7791f"]
+METHOD_COLORS = [("static", "#1baf7a"), ("fgas", "#eb6834"), ("uniform", "#2a78d6"), ("baseline", "#2a78d6")]
+FALLBACK_COLORS = ["#eda100", "#e87ba4", "#6250d6", "#008300"]
+METHOD_LABELS = [("static", "Static mix"), ("lossweight", "FGAS, loss weighting"), ("fgas", "FGAS"),
+                 ("uniform", "Uniform")]
+
+
+def method_label(method):
+    """Readable legend name for a run group (hard_fgas_warm0 -> FGAS)."""
+    return next((label for key, label in METHOD_LABELS if key in method), method)
 
 
 def level_label(levels, index):
@@ -161,23 +168,29 @@ def plot(args):
             std = [100 * p[3] for p in points]
             color = method_color(method, m_index)
             n = max(p[4] for p in points)
-            ax.plot(x, mean, marker="o", ms=4, color=color, label=f"{method} (n={n})")
+            ax.plot(x, mean, marker="o", ms=5, mec="white", mew=1, lw=2, color=color,
+                    label=f"{method_label(method)} (n={n})")
             ax.fill_between(x, [m - s for m, s in zip(mean, std)], [m + s for m, s in zip(mean, std)],
-                            color=color, alpha=0.2, linewidth=0)
+                            color=color, alpha=0.15, linewidth=0)
         ticks = sorted({(p[0], p[1]) for points in per_method.values() for p in points})
         ax.set_xticks([t[0] for t in ticks])
         ax.set_xticklabels([t[1] for t in ticks], fontsize=7, rotation=20 if max(len(t[1]) for t in ticks) > 5 else 0)
-        ax.axhline(50, color="#999999", lw=0.8, ls=":")
-        ax.set_title(attack, fontsize=10)
+        ax.axhline(50, color="#898781", lw=0.8, ls=":")
+        ax.set_title(attack, fontsize=10, color="#0b0b0b", loc="left")
         ax.set_ylim(40, 101)
+        ax.grid(axis="y", color="#e1e0d9", lw=0.8)
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0, colors="#52514e")
         ax.spines[["top", "right"]].set_visible(False)
+        ax.spines[["left", "bottom"]].set_color("#c3c2b7")
     for ax in axes.flat[len(summary):]:
         ax.axis("off")
     for ax in axes[:, 0]:
         ax.set_ylabel("bit accuracy (%)")
     handles, labels = axes.flat[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(methods), frameon=False, bbox_to_anchor=(0.5, -0.02))
-    fig.suptitle("Severity sweep on the DIV2K test set (mean ± std over seeds)", fontsize=11)
+    fig.suptitle("Bit accuracy as each attack gets stronger (DIV2K test set, mean ± std over seeds)",
+                 fontsize=11, fontweight="bold", color="#0b0b0b")
     fig.tight_layout(rect=(0, 0.05, 1, 1))
 
     out = Path(args.out)

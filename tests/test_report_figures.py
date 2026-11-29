@@ -106,3 +106,26 @@ def test_pipeline_and_architecture_diagrams(tmp_path):
     figures.pipeline(tmp_path)
     figures.architecture(tmp_path)
     assert (tmp_path / "pipeline.png").exists() and (tmp_path / "architecture.png").exists()
+
+
+def test_key_metrics_respects_group_filter(tmp_path, monkeypatch):
+    lines = ["group,metric,mean,std,n"]
+    for group in ("hard_uniform_warm0", "hard_static_warm0", "hard_fgas_warm0"):
+        lines += [f"{group},{m},0.9,0.01,5" for m, _ in figures.KEY_METRICS] + [f"{group},psnr,35.5,0.3,5"]
+    (tmp_path / "main_comparison.csv").write_text("\n".join(lines) + "\n")
+    monkeypatch.setattr(figures, "HARD_DIR", tmp_path)
+    monkeypatch.setattr(figures, "GROUPS", {"hard_uniform_warm0", "hard_fgas_warm0"})
+    figures.key_metrics(tmp_path)
+    assert (tmp_path / "key_metrics.png").exists()
+
+
+def test_presentation_figures_render(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "presentation_figures.py"
+    pspec = importlib.util.spec_from_file_location("presentation_figures", script)
+    pres = importlib.util.module_from_spec(pspec)
+    pspec.loader.exec_module(pres)
+    if not (pres.WARM0 / "per_run.csv").is_file():
+        pytest.skip("committed fixed-warm-up results not available")
+    for name, figure in pres.FIGURES.items():
+        figure(tmp_path)
+        assert (tmp_path / f"{name}.png").exists()

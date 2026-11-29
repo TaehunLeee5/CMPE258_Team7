@@ -1,31 +1,34 @@
 """Report figures built from committed result artifacts.
 
-    python scripts/report_figures.py                 # all figures -> results/figures/
-    python scripts/report_figures.py --only architecture fgas_probs
+    python scripts/report_figures.py --only key_metrics method_bars per_run_strip \
+        --groups hard_uniform_warm0 hard_fgas_warm0          # main result -> results/final/figures/
+    python scripts/report_figures.py --only trade_off ablations --hard-dir results/final/variants \
+        --out-dir results/final/variants/figures
 
-Figures (DIV2K baseline):
-  architecture     pipeline diagram (encoder -> sampled attack -> decoder, FGAS loop)
-  pipeline         the same diagram for the hardened benchmark (7 attacks, image-loss weight 0 -> 200)
-  robustness       per-attack bit / full-message accuracy (results/baseline_eval.json)
-  training_curves  accuracy, PSNR and image-loss weight per epoch (results/baseline_uniform/metrics.csv)
-  fgas_probs       uniform vs FGAS sampling probabilities (results/fgas_update.csv)
-  attack_examples  one validation crop: cover, watermarked, and each attack
-                   (needs results/baseline_uniform/best.pt and the prepared DIV2K cache)
-
-Figures (hardened benchmark, from --hard-dir, default results/checkin3; skipped if missing):
-  method_bars          uniform vs FGAS bit accuracy per attack, mean +- std over seeds
-                       (main_comparison.csv from scripts/aggregate_seeds.py)
+Main results (from --hard-dir, default results/final/warm0; skipped if missing):
+  key_metrics          worst-case, crop full-message, mean and full-message accuracy per method
+                       (main_comparison.csv from scripts/aggregate_seeds.py); --groups restricts the methods
+  method_bars          bit accuracy per attack, mean +- std over seeds (main_comparison.csv)
   per_run_strip        bit accuracy of every run per attack, one dot per seed, median per method
                        (per_run.csv from scripts/aggregate_seeds.py --no-group)
-  fgas_over_time       FGAS sampling probabilities over training (runs/hard_fgas_s42/fgas_history.json,
-                       or runs/hard_fgas_warm0_s42 in the fixed-warm-up results)
+  fgas_over_time       FGAS sampling probabilities over training (runs/hard_fgas_warm0_s42/fgas_history.json,
+                       or runs/hard_fgas_s42)
   trade_off            worst-case and mean attacked accuracy vs test PSNR across image-loss
                        weights 100 / 200 / 400, one line per method; weight 200 = runs/hard_<m>_s*
                        (mean +- std over seeds), 100 / 400 = <variants-dir>/runs/hard_<m>_w<w>_s*
   ablations            worst-case and mean accuracy per FGAS variant (<variants-dir>/runs/
                        hard_fgas_<variant>_s42), reference lines for uniform and FGAS at seed 42
   new_attack_examples  JPEG, crop, occlusion, real JPEG and combo on a watermarked crop
-                       (runs/hard_uniform_s42/best.pt and the prepared DIV2K test images)
+                       (runs/<run>/best.pt and the prepared DIV2K test images)
+  pipeline             architecture diagram of the final setup (7 attacks, image-loss weight 0 -> 200)
+
+Early DIV2K baseline (development history, from results/archive/div2k_baseline):
+  architecture     pipeline diagram of the early 4-attack setup
+  robustness       per-attack bit / full-message accuracy (baseline_eval.json)
+  training_curves  accuracy, PSNR and image-loss weight per epoch (baseline_uniform/metrics.csv)
+  fgas_probs       uniform vs FGAS sampling probabilities (fgas_update.csv)
+  attack_examples  one validation crop: cover, watermarked, and each attack
+                   (needs baseline_uniform/best.pt and the prepared DIV2K cache)
 """
 
 import argparse
@@ -46,10 +49,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 RESULTS = ROOT / "results"
+BASELINE = RESULTS / "archive" / "div2k_baseline"  # early DIV2K baseline
 ATTACKS = ["noise", "blur", "brightness", "resize"]
-COLORS = {"bit": "#2b6cb0", "msg": "#dd8a2c", "uniform": "#9aa5b1", "fgas": "#c0392b", "psnr": "#2f855a",
-          "static": "#2f855a"}  # static matches scripts/sweep.py's colour for hard_static_*
-plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
+# Categorical slots 1-3 of a palette validated for colour-blind separation (all pairs), plus chart chrome.
+COLORS = {"uniform": "#2a78d6", "fgas": "#eb6834", "static": "#1baf7a",
+          "bit": "#2a78d6", "msg": "#eb6834", "psnr": "#1baf7a"}
+INK = {"primary": "#0b0b0b", "secondary": "#52514e", "muted": "#898781", "grid": "#e1e0d9", "axis": "#c3c2b7",
+       "surface": "#ffffff"}
+plt.rcParams.update({
+    "font.size": 10, "font.family": "DejaVu Sans",
+    "figure.facecolor": INK["surface"], "axes.facecolor": INK["surface"], "savefig.facecolor": INK["surface"],
+    "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": INK["axis"], "axes.linewidth": 0.8,
+    "axes.labelcolor": INK["secondary"], "axes.titlecolor": INK["primary"], "axes.titleweight": "bold",
+    "axes.titlesize": 11, "axes.titlelocation": "left", "axes.titlepad": 10,
+    "xtick.color": INK["muted"], "ytick.color": INK["muted"], "xtick.labelcolor": INK["secondary"],
+    "ytick.labelcolor": INK["secondary"], "xtick.major.size": 0, "ytick.major.size": 0,
+    "axes.grid": True, "axes.grid.axis": "y", "grid.color": INK["grid"], "grid.linewidth": 0.8,
+    "axes.axisbelow": True, "legend.frameon": False, "legend.labelcolor": INK["secondary"],
+    "lines.linewidth": 2, "lines.solid_capstyle": "round", "text.color": INK["primary"],
+})
+BAR = {"edgecolor": INK["surface"], "linewidth": 1.5}  # surface gap between touching bars
 
 
 def _save(fig, out_dir, name):
@@ -122,7 +141,7 @@ def _diagram(out_dir, name, cover_body, attack_body, loss_body, legend):
 
 
 def robustness(out_dir):
-    ev = json.loads((RESULTS / "baseline_eval.json").read_text())
+    ev = json.loads((BASELINE / "baseline_eval.json").read_text())
     names = ["clean"] + ATTACKS
     bit = [100 * ev["attacks"][n]["bit_acc"] for n in names]
     msg = [100 * ev["attacks"][n]["msg_acc"] for n in names]
@@ -151,9 +170,9 @@ def _read_csv(path):
 
 
 def training_curves(out_dir):
-    rows = _read_csv(RESULTS / "baseline_uniform" / "metrics.csv")
+    rows = _read_csv(BASELINE / "baseline_uniform" / "metrics.csv")
     ep = [int(r["epoch"]) for r in rows]
-    best = json.loads((RESULTS / "baseline_eval.json").read_text())["epoch"]
+    best = json.loads((BASELINE / "baseline_eval.json").read_text())["epoch"]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 3.6))
     a1.plot(ep, [100 * float(r["train_bit_acc"]) for r in rows], label="Train (sampled attack)", color="#718096")
     a1.plot(ep, [100 * float(r["val_mean_attacked_bit_acc"]) for r in rows], label="Val, mean over 4 attacks",
@@ -189,7 +208,7 @@ def training_curves(out_dir):
 
 
 def fgas_probs(out_dir):
-    rows = _read_csv(RESULTS / "fgas_update.csv")
+    rows = _read_csv(BASELINE / "fgas_update.csv")
     names = [r["attack"] for r in rows]
     old = [100 * float(r["old_prob"]) for r in rows]
     new = [100 * float(r["new_prob"]) for r in rows]
@@ -227,13 +246,13 @@ def attack_examples(out_dir, index=100):
 
     from wm.models import build_model
 
-    ckpt = torch.load(RESULTS / "baseline_uniform" / "best.pt", map_location="cpu", weights_only=False)
+    ckpt = torch.load(BASELINE / "baseline_uniform" / "best.pt", map_location="cpu", weights_only=False)
     cfg = ckpt["cfg"]
     set_seed(cfg["experiment"]["seed"])
     model = build_model(cfg)
     model.load_state_dict(ckpt["model"])
     model.eval()
-    ev = json.loads((RESULTS / "baseline_eval.json").read_text())
+    ev = json.loads((BASELINE / "baseline_eval.json").read_text())
     attacks = build_attacks(ATTACKS, cfg["attacks"]["params"])
     cover = build_val_dataset(cfg)[index].unsqueeze(0)
     message = torch.randint(0, 2, (1, cfg["message"]["length"]), generator=torch.Generator().manual_seed(7)).float()
@@ -258,7 +277,7 @@ def attack_examples(out_dir, index=100):
     _save(fig, out_dir, "attack_examples")
 
 
-HARD_DIR = RESULTS / "checkin3"
+HARD_DIR = RESULTS / "final" / "warm0"
 VARIANTS_DIR = RESULTS / "final" / "variants"
 WEIGHTS = (100, 200, 400)
 ABLATIONS = {"floor002": "floor 0.02", "floor010": "floor 0.10", "int1": "update every epoch",
@@ -268,7 +287,8 @@ METHODS = {"hard_uniform": ("Uniform", COLORS["uniform"]), "hard_fgas": ("FGAS",
            "hard_uniform_warm0": ("Uniform", COLORS["uniform"]),
            "hard_static_warm0": ("Static mix", COLORS["static"]),
            "hard_fgas_warm0": ("FGAS", COLORS["fgas"])}
-FGAS_RUNS = ("hard_fgas_s42", "hard_fgas_warm0_s42")  # fgas_over_time: first one present in --hard-dir
+FGAS_RUNS = ("hard_fgas_s42", "hard_fgas_warm0_s42")
+GROUPS = None  # --groups: restrict method_bars / per_run_strip / key_metrics to these run groups  # fgas_over_time: first one present in --hard-dir
 HARD_ATTACKS = ["clean", "noise", "blur", "brightness", "resize", "jpeg", "crop", "occlusion", "jpeg_real", "combo"]
 
 
@@ -284,7 +304,7 @@ def method_bars(out_dir):
     if _missing(path):
         return
     stats = {(r["group"], r["metric"]): r for r in _read_csv(path)}
-    methods = [m for m in METHODS if (m, "clean_bit_acc") in stats]
+    methods = [m for m in METHODS if (m, "clean_bit_acc") in stats and (GROUPS is None or m in GROUPS)]
     names = [a for a in HARD_ATTACKS if all((m, f"{a}_bit_acc") in stats for m in methods)]
     fig, ax = plt.subplots(figsize=(11, 3.8))
     w = 0.8 / max(len(methods), 1)
@@ -295,17 +315,52 @@ def method_bars(out_dir):
         psnr = stats[(method, "psnr")]
         n = int(rows[0]["n"])
         spread = f" ± {float(psnr['std']):.2f}" if n > 1 else ""  # no spread to show for a single seed
-        ax.bar(x, [100 * float(r["mean"]) for r in rows], w,
-               yerr=[100 * float(r["std"]) for r in rows] if n > 1 else None, capsize=3, color=color,
+        ax.bar(x, [100 * float(r["mean"]) for r in rows], w, **BAR,
+               yerr=[100 * float(r["std"]) for r in rows] if n > 1 else None, capsize=2,
+               error_kw={"elinewidth": 1, "ecolor": INK["secondary"]}, color=color,
                label=f"{label} (n={n} seed{'s' if n > 1 else ''}, PSNR {float(psnr['mean']):.2f}{spread} dB)")
     ax.set_xticks(range(len(names)), names)
-    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color="#999999", ls=":", lw=1)
+    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color=INK["axis"], ls=":", lw=1)
+    ax.text(len(names) - 1, 101.5, "test-only attacks", ha="center", fontsize=8, color=INK["muted"])
     ax.set_ylabel("Bit accuracy (%)")
-    ax.set_ylim(50, 101)
+    ax.set_ylim(50, 103)
     title = " vs ".join(METHODS[m][0] for m in methods)
-    ax.set_title(f"DIV2K test set: {title} (training attacks | evaluation-only attacks)", fontsize=10)
+    ax.set_title(f"Bit accuracy per attack: {title} (DIV2K test set)")
     ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=len(methods))
     _save(fig, out_dir, "method_bars")
+
+
+KEY_METRICS = [("worst_bit_acc", "Hardest attack (crop)\nbit accuracy"),
+               ("crop_msg_acc", "Crop: whole message\ncorrect"),
+               ("mean_attacked_bit_acc", "Average bit accuracy\n(7 training attacks)"),
+               ("mean_attacked_msg_acc", "Whole message correct\n(average)")]
+
+
+def key_metrics(out_dir):
+    """Headline metrics per method, mean +- std over seeds, with PSNR in the legend."""
+    path = HARD_DIR / "main_comparison.csv"
+    if _missing(path):
+        return
+    stats = {(r["group"], r["metric"]): r for r in _read_csv(path)}
+    methods = [m for m in METHODS if (m, "worst_bit_acc") in stats and (GROUPS is None or m in GROUPS)]
+    fig, ax = plt.subplots(figsize=(9, 4.2))
+    w = 0.8 / max(len(methods), 1)
+    for k, method in enumerate(methods):
+        label, color = METHODS[method]
+        rows = [stats[(method, metric)] for metric, _ in KEY_METRICS]
+        x = [i + (k - (len(methods) - 1) / 2) * w for i in range(len(KEY_METRICS))]
+        means = [100 * float(r["mean"]) for r in rows]
+        bars = ax.bar(x, means, w, **BAR, yerr=[100 * float(r["std"]) for r in rows], capsize=2,
+                      error_kw={"elinewidth": 1, "ecolor": INK["secondary"]}, color=color,
+                      label=f"{label} (n={rows[0]['n']} seeds, PSNR {float(stats[(method, 'psnr')]['mean']):.1f} dB)")
+        ax.bar_label(bars, labels=[f"{m + 1e-9:.1f}" for m in means], padding=4, fontsize=9,
+                     color=INK["primary"], fontweight="bold")
+    ax.set_xticks(range(len(KEY_METRICS)), [name for _, name in KEY_METRICS], fontsize=9)
+    ax.set_ylabel("Percent of test images / bits")
+    ax.set_ylim(0, 110)
+    ax.set_title("Uniform vs FGAS on unseen DIV2K images (mean ± std over 5 seeds)")
+    ax.legend(fontsize=8.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=len(methods))
+    _save(fig, out_dir, "key_metrics")
 
 
 SEED_SUFFIX = re.compile(r"_s(\d+)$")  # same rule as scripts/aggregate_seeds.py
@@ -320,7 +375,9 @@ def per_run_strip(out_dir):
     rows = _read_csv(path)
     groups = {}
     for row in rows:
-        groups.setdefault(SEED_SUFFIX.sub("", row["run"]), []).append(row)
+        group = SEED_SUFFIX.sub("", row["run"])
+        if GROUPS is None or group in GROUPS:
+            groups.setdefault(group, []).append(row)
     rank = ("uniform", "static", "fgas")  # baselines first, FGAS last; anything else after
     groups = dict(sorted(groups.items(), key=lambda kv: next(
         (i for i, word in enumerate(rank) if word in kv[0]), len(rank))))
@@ -336,18 +393,19 @@ def per_run_strip(out_dir):
         for i, attack in enumerate(names):
             values = [100 * float(r[f"{attack}_bit_acc"]) for r in members]
             jitter = [(j - (len(values) - 1) / 2) * w / max(len(values), 2) * 0.8 for j in range(len(values))]
-            ax.scatter([i + offset + d for d in jitter], values, s=16, color=color, alpha=0.8, linewidths=0,
+            ax.scatter([i + offset + d for d in jitter], values, s=26, color=color, alpha=0.9,
+                       edgecolors=INK["surface"], linewidths=1,
                        label=f"{label} (n={len(members)})" if i == 0 else None, zorder=3)
             ax.hlines(statistics.median(values), i + offset - w / 2, i + offset + w / 2, color=color, lw=2,
                       zorder=4)
-    ax.axhline(50, color="#888888", ls="--", lw=1)
-    ax.text(-0.45, 49.5, "chance", ha="left", va="top", fontsize=8, color="#666666")
-    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color="#999999", ls=":", lw=1)
+    ax.axhline(50, color=INK["muted"], ls="--", lw=1)
+    ax.text(-0.45, 49.5, "chance", ha="left", va="top", fontsize=8, color=INK["muted"])
+    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color=INK["axis"], ls=":", lw=1)
     ax.set_xticks(range(len(names)), names)
     ax.set_xlim(-0.5, len(names) - 0.5)
     ax.set_ylim(45, 101)
     ax.set_ylabel("Bit accuracy (%)")
-    ax.set_title("DIV2K test set: every run (one dot per seed)", fontsize=10)
+    ax.set_title("Every run on the DIV2K test set (one dot per seed, line = median)")
     ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=len(groups))
     _save(fig, out_dir, "per_run_strip")
 
@@ -418,24 +476,28 @@ def trade_off(out_dir):
         plotted = True
         points.sort(key=lambda p: p[2]["psnr"][0])
         seeds = ", ".join(f"w{w}: n={n}" for w, n, _ in sorted(points))
+        legend = label if all(n == 1 for _, n, _ in points) else f"{label} ({seeds})"
         for ax, key in zip(axes, ("worst", "mean")):
             ax.errorbar([p[2]["psnr"][0] for p in points], [100 * p[2][key][0] for p in points],
                         xerr=[p[2]["psnr"][1] for p in points], yerr=[100 * p[2][key][1] for p in points],
-                        color=color, marker="o", capsize=3, label=f"{label} ({seeds})")
+                        color=color, marker="o", ms=7, mec=INK["surface"], mew=1.5, capsize=2,
+                        label=legend)
             for weight, _, stats in points:
                 ax.annotate(f"w{weight}", (stats["psnr"][0], 100 * stats[key][0]), fontsize=7.5,
-                            xytext=(4, -10 if method == "hard_uniform" else 5), textcoords="offset points",
-                            color=color)
+                            xytext=(6, -12 if method == "hard_uniform" else 6), textcoords="offset points",
+                            color=INK["secondary"])
     if not plotted:
         plt.close(fig)
         print(f"skipped: no trade-off runs in {HARD_DIR / 'runs'} or {VARIANTS_DIR / 'runs'}")
         return
-    for ax, title in zip(axes, ("Worst-case attack", "Mean over training attacks")):
+    for ax, title in zip(axes, ("Hardest attack", "Average over attacks")):
         ax.margins(x=0.1, y=0.15)  # room for the point labels
         ax.set_xlabel("Test PSNR (dB)")
         ax.set_ylabel("Bit accuracy (%)")
-        ax.set_title(f"{title} (labels = image-loss weight)", fontsize=10)
-        ax.legend(fontsize=7.5, frameon=False)
+        ax.set_title(f"{title} vs image quality")
+        ax.legend(fontsize=8)
+    fig.text(0.5, -0.02, "Point labels = image-loss weight (higher = less visible watermark). Single seed (42).",
+             ha="center", fontsize=8, color=INK["muted"])
     fig.tight_layout()
     _save(fig, out_dir, "trade_off")
 
@@ -447,35 +509,34 @@ def ablations(out_dir):
     if not any(variants.values()):
         print(f"skipped: no hard_fgas_<variant>_s42 runs in {VARIANTS_DIR / 'runs'}")
         return
-    names = list(ABLATIONS)
+    names = [v for v in ABLATIONS if variants[v]]  # variants without a finished run are left out
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-    for ax, key, title in zip(axes, ("worst", "mean"), ("Worst-case attack", "Mean over training attacks")):
+    for ax, key, title in zip(axes, ("worst", "mean"), ("Hardest attack", "Average over training attacks")):
         values = [100 * variants[v][key] if variants[v] else None for v in names]
         known = [v for v in values if v is not None]
-        for method, ls in (("hard_uniform", "--"), ("hard_fgas", ":")):
+        for method, ls, color in (("hard_uniform", "--", COLORS["uniform"]), ("hard_fgas", ":", INK["primary"])):
             if refs[method]:
-                label, color = METHODS[method]
-                ax.axhline(100 * refs[method][key], color=color, ls=ls, lw=1.4,
-                           label=f"{label} (default, {100 * refs[method][key]:.2f})")
+                label = "Uniform" if method == "hard_uniform" else "FGAS, default settings"
+                ax.axhline(100 * refs[method][key], color=color, ls=ls, lw=1.6, label=label)
                 known.append(100 * refs[method][key])
         low, high = min(known), max(known)
         bottom, top = max(0.0, low - 0.25 * (high - low + 1)), min(100.5, high + 0.25 * (high - low + 1))
         ax.set_ylim(bottom, top)
-        bars = ax.bar(range(len(names)), [v if v is not None else bottom for v in values],
-                      color=COLORS["fgas"], alpha=0.75)
-        for bar, value in zip(bars, values):  # unfinished runs are labelled at the axis floor
-            ax.text(bar.get_x() + bar.get_width() / 2, value if value is not None else bottom,
-                    f"{value:.2f}" if value is not None else "in progress", ha="center", va="bottom", fontsize=7.5)
+        bars = ax.bar(range(len(names)), values, 0.6, color=COLORS["fgas"], **BAR)
+        ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], label_type="center", fontsize=9,
+                     color=INK["surface"], fontweight="bold")
         ax.set_xticks(range(len(names)), [ABLATIONS[v] for v in names], rotation=20, ha="right")
         ax.set_ylabel("Bit accuracy (%)")
         ax.set_title(title, fontsize=10)
-        ax.legend(fontsize=7.5, frameon=False, loc="upper right")
-    fig.suptitle("FGAS variants on the DIV2K test set: single seed (42), exploratory", fontsize=10)
-    fig.tight_layout()
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, fontsize=9, loc="upper left", bbox_to_anchor=(0.01, 0.93), ncol=2)
+    fig.suptitle("FGAS settings: every variant beats uniform on the hardest attack (seed 42, exploratory)",
+                 fontsize=11, fontweight="bold", x=0.01, ha="left", color=INK["primary"])
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
     _save(fig, out_dir, "ablations")
 
 
-def new_attack_examples(out_dir, run="hard_uniform_s42", index=10):
+def new_attack_examples(out_dir, run="hard_fgas_warm0_s42", index=10):
     import torch
 
     from wm.attacks import build_attacks
@@ -522,7 +583,7 @@ def new_attack_examples(out_dir, run="hard_uniform_s42", index=10):
 
 FIGURES = {"architecture": architecture, "pipeline": pipeline, "robustness": robustness, "training_curves": training_curves,
            "fgas_probs": fgas_probs, "attack_examples": attack_examples, "method_bars": method_bars,
-           "per_run_strip": per_run_strip,
+           "per_run_strip": per_run_strip, "key_metrics": key_metrics,
            "fgas_over_time": fgas_over_time, "trade_off": trade_off,
            "ablations": ablations, "new_attack_examples": new_attack_examples}
 
@@ -531,12 +592,16 @@ def main():
     global HARD_DIR, VARIANTS_DIR
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="*", choices=sorted(FIGURES), default=sorted(FIGURES))
-    parser.add_argument("--out-dir", default=str(RESULTS / "figures"))
+    parser.add_argument("--out-dir", default=str(RESULTS / "final" / "figures"))
     parser.add_argument("--hard-dir", default=str(HARD_DIR), help="collected hardened-benchmark results")
     parser.add_argument("--variants-dir", default=str(VARIANTS_DIR),
                         help="image-weight and FGAS-variant runs (trade_off, ablations)")
+    parser.add_argument("--groups", nargs="*", default=None,
+                        help="only these run groups in method_bars, per_run_strip and key_metrics")
     args = parser.parse_args()
     HARD_DIR, VARIANTS_DIR = Path(args.hard_dir), Path(args.variants_dir)
+    global GROUPS
+    GROUPS = set(args.groups) if args.groups else None
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name in args.only:

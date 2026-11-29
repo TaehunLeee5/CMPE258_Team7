@@ -1,9 +1,8 @@
 """Aggregate evaluation results over seeds (mean +- std) and check the success criterion.
 
-    python scripts/aggregate_seeds.py runs/hard_uniform_s* runs/hard_fgas_s* \
-        --out results/checkin3/main_comparison --criterion hard_uniform hard_fgas
-    python scripts/aggregate_seeds.py runs/calib_* --file best_eval.json --no-group \
-        --out results/checkin3/calibration/summary
+    python scripts/aggregate_seeds.py runs/hard_uniform_warm0_s* runs/hard_fgas_warm0_s* \
+        --out results/final/warm0/main_comparison --criterion hard_uniform_warm0 hard_fgas_warm0
+    python scripts/aggregate_seeds.py runs/hard_*_warm0_s* --no-group --out results/final/warm0/per_run
 
 Each run directory contains an evaluation JSON (`--file`, default
 best_test_eval.json = DIV2K test set). Runs are grouped by name with the

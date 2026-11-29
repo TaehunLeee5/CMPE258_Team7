@@ -41,7 +41,7 @@ def test_invalid_bits_are_rejected(bits):
 
 
 def test_checkpoint_embed_resize_decode():
-    checkpoint = ROOT / "results/checkin3/runs/hard_fgas_s42/best.pt"
+    checkpoint = ROOT / "results/final/warm0/runs/hard_fgas_warm0_s42/best.pt"
     model = load_model(checkpoint)
     assert not model.training
 
