@@ -23,7 +23,7 @@ from wm.fgas import build_fgas, format_table  # noqa: E402
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--eval-json", default="results/baseline_eval.json")
-    parser.add_argument("--config", default="configs/fgas.yaml")
+    parser.add_argument("--config", default="configs/archive/fgas.yaml")
     parser.add_argument("--out", default="results/fgas_update.json")
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE")
     args = parser.parse_args()

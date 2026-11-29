@@ -1,6 +1,6 @@
 # Calibration run: weight 100 with stronger noise, JPEG and crop. Only needed
 # if the weight sweep leaves every attack at >= 99% bit accuracy.
-_base_: hard_base.yaml
+_base_: ../hard_base.yaml
 
 experiment:
   name: calib_w100_strong

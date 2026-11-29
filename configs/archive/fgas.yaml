@@ -1,6 +1,6 @@
 # FGAS continuation: start from the uniform baseline weights, measure attack-wise
 # validation accuracy, re-weight attack sampling toward failures, keep training.
-_base_: baseline.yaml
+_base_: ../baseline.yaml
 
 experiment:
   name: fgas_continue

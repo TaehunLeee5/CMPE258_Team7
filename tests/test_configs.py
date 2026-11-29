@@ -90,7 +90,7 @@ def test_lossweight_warm0_changes_only_fgas_mode():
 @pytest.mark.parametrize("name", ["hard_base", "hard_uniform", "hard_fgas", "hard_fgas_p2",
                                   *(f"hard_fgas_{v}" for v in sorted(ABLATIONS)),
                                   *sorted(WARM0), "hard_static_warm0", "hard_fgas_lossweight_warm0",
-                                  "calib_w100", "calib_w200", "calib_w400", "calib_w100_strong"])
+                                  *(f"archive/{c}" for c in ("calib_w100", "calib_w200", "calib_w400", "calib_w100_strong"))])
 def test_hardened_configs_build(name):
     cfg = load_config(CONFIGS / f"{name}.yaml")
     attacks = cfg["attacks"]
