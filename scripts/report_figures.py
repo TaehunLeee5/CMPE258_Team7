@@ -16,6 +16,8 @@ Figures (hardened benchmark, from --hard-dir, default results/checkin3; skipped 
   method_bars          uniform vs FGAS bit accuracy per attack, mean +- std over seeds
                        (main_comparison.csv from scripts/aggregate_seeds.py)
   per_run_strip        bit accuracy of every run per attack, one dot per seed, median per method
+  key_metrics          worst-case, crop full-message, mean and full-message accuracy per method
+                       (main_comparison.csv); --groups restricts the methods shown
                        (per_run.csv from scripts/aggregate_seeds.py --no-group)
   fgas_over_time       FGAS sampling probabilities over training (runs/hard_fgas_s42/fgas_history.json,
                        or runs/hard_fgas_warm0_s42 in the fixed-warm-up results)
@@ -268,7 +270,8 @@ METHODS = {"hard_uniform": ("Uniform", COLORS["uniform"]), "hard_fgas": ("FGAS",
            "hard_uniform_warm0": ("Uniform", COLORS["uniform"]),
            "hard_static_warm0": ("Static mix", COLORS["static"]),
            "hard_fgas_warm0": ("FGAS", COLORS["fgas"])}
-FGAS_RUNS = ("hard_fgas_s42", "hard_fgas_warm0_s42")  # fgas_over_time: first one present in --hard-dir
+FGAS_RUNS = ("hard_fgas_s42", "hard_fgas_warm0_s42")
+GROUPS = None  # --groups: restrict method_bars / per_run_strip / key_metrics to these run groups  # fgas_over_time: first one present in --hard-dir
 HARD_ATTACKS = ["clean", "noise", "blur", "brightness", "resize", "jpeg", "crop", "occlusion", "jpeg_real", "combo"]
 
 
@@ -284,7 +287,7 @@ def method_bars(out_dir):
     if _missing(path):
         return
     stats = {(r["group"], r["metric"]): r for r in _read_csv(path)}
-    methods = [m for m in METHODS if (m, "clean_bit_acc") in stats]
+    methods = [m for m in METHODS if (m, "clean_bit_acc") in stats and (GROUPS is None or m in GROUPS)]
     names = [a for a in HARD_ATTACKS if all((m, f"{a}_bit_acc") in stats for m in methods)]
     fig, ax = plt.subplots(figsize=(11, 3.8))
     w = 0.8 / max(len(methods), 1)
@@ -308,6 +311,37 @@ def method_bars(out_dir):
     _save(fig, out_dir, "method_bars")
 
 
+KEY_METRICS = [("worst_bit_acc", "Hardest attack (crop)\nbit accuracy"),
+               ("crop_msg_acc", "Crop: whole message\ncorrect"),
+               ("mean_attacked_bit_acc", "Average bit accuracy\n(7 training attacks)"),
+               ("mean_attacked_msg_acc", "Whole message correct\n(average)")]
+
+
+def key_metrics(out_dir):
+    """Headline metrics per method, mean +- std over seeds, with PSNR in the legend."""
+    path = HARD_DIR / "main_comparison.csv"
+    if _missing(path):
+        return
+    stats = {(r["group"], r["metric"]): r for r in _read_csv(path)}
+    methods = [m for m in METHODS if (m, "worst_bit_acc") in stats and (GROUPS is None or m in GROUPS)]
+    fig, ax = plt.subplots(figsize=(9, 4.2))
+    w = 0.8 / max(len(methods), 1)
+    for k, method in enumerate(methods):
+        label, color = METHODS[method]
+        rows = [stats[(method, metric)] for metric, _ in KEY_METRICS]
+        x = [i + (k - (len(methods) - 1) / 2) * w for i in range(len(KEY_METRICS))]
+        means = [100 * float(r["mean"]) for r in rows]
+        bars = ax.bar(x, means, w, yerr=[100 * float(r["std"]) for r in rows], capsize=3, color=color,
+                      label=f"{label} (n={rows[0]['n']} seeds, PSNR {float(stats[(method, 'psnr')]['mean']):.1f} dB)")
+        ax.bar_label(bars, labels=[f"{m + 1e-9:.1f}" for m in means], padding=3, fontsize=8.5)
+    ax.set_xticks(range(len(KEY_METRICS)), [name for _, name in KEY_METRICS], fontsize=9)
+    ax.set_ylabel("%")
+    ax.set_ylim(0, 108)
+    ax.set_title("DIV2K test set: mean ± std over seeds", fontsize=10)
+    ax.legend(fontsize=8.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=len(methods))
+    _save(fig, out_dir, "key_metrics")
+
+
 SEED_SUFFIX = re.compile(r"_s(\d+)$")  # same rule as scripts/aggregate_seeds.py
 FALLBACK_COLORS = ["#2b6cb0", "#dd8a2c", "#2f855a", "#805ad5", "#b7791f", "#319795"]
 
@@ -320,7 +354,9 @@ def per_run_strip(out_dir):
     rows = _read_csv(path)
     groups = {}
     for row in rows:
-        groups.setdefault(SEED_SUFFIX.sub("", row["run"]), []).append(row)
+        group = SEED_SUFFIX.sub("", row["run"])
+        if GROUPS is None or group in GROUPS:
+            groups.setdefault(group, []).append(row)
     rank = ("uniform", "static", "fgas")  # baselines first, FGAS last; anything else after
     groups = dict(sorted(groups.items(), key=lambda kv: next(
         (i for i, word in enumerate(rank) if word in kv[0]), len(rank))))
@@ -522,7 +558,7 @@ def new_attack_examples(out_dir, run="hard_uniform_s42", index=10):
 
 FIGURES = {"architecture": architecture, "pipeline": pipeline, "robustness": robustness, "training_curves": training_curves,
            "fgas_probs": fgas_probs, "attack_examples": attack_examples, "method_bars": method_bars,
-           "per_run_strip": per_run_strip,
+           "per_run_strip": per_run_strip, "key_metrics": key_metrics,
            "fgas_over_time": fgas_over_time, "trade_off": trade_off,
            "ablations": ablations, "new_attack_examples": new_attack_examples}
 
@@ -535,8 +571,12 @@ def main():
     parser.add_argument("--hard-dir", default=str(HARD_DIR), help="collected hardened-benchmark results")
     parser.add_argument("--variants-dir", default=str(VARIANTS_DIR),
                         help="image-weight and FGAS-variant runs (trade_off, ablations)")
+    parser.add_argument("--groups", nargs="*", default=None,
+                        help="only these run groups in method_bars, per_run_strip and key_metrics")
     args = parser.parse_args()
     HARD_DIR, VARIANTS_DIR = Path(args.hard_dir), Path(args.variants_dir)
+    global GROUPS
+    GROUPS = set(args.groups) if args.groups else None
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name in args.only:
