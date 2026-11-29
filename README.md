@@ -153,6 +153,8 @@ Single seed (42); each variant changes one setting ([configs/](configs/), checke
 
 Every variant beats uniform by 5.9–8.5 pp: the method does not depend on careful tuning. With one seed, the variants should not be ranked against each other.
 
+**Re-weighting sampling vs re-weighting the loss** (seed 42). Instead of drawing hard attacks more often, the loss of hard attacks can be multiplied up (as in Group DRO). Using the same FGAS signal both ways: hardest attack 84.00% (uniform) → 91.20% (loss weighting) → **93.52% (sampling, FGAS)**, all at about 35.4–35.9 dB ([sampling_vs_lossweight.md](results/final/warm0/sampling_vs_lossweight.md)). On this seed, changing *what the model sees* works better than changing *how much each mistake counts*.
+
 ### U-Net-SE encoder comparison
 
 We evaluated a U-Net encoder with squeeze-and-excitation blocks using uniform
@@ -207,8 +209,6 @@ python scripts/aggregate_seeds.py \
   --criterion hard_uniform_unet hard_fgas_unet
 ```
 
-**Re-weighting sampling vs re-weighting the loss** (seed 42). Instead of drawing hard attacks more often, the loss of hard attacks can be multiplied up (as in Group DRO). Using the same FGAS signal both ways: hardest attack 84.00% (uniform) → 91.20% (loss weighting) → **93.52% (sampling, FGAS)**, all at about 35.4–35.9 dB ([sampling_vs_lossweight.md](results/final/warm0/sampling_vs_lossweight.md)). On this seed, changing *what the model sees* works better than changing *how much each mistake counts*.
-
 ### What the watermark looks like
 
 ![original, watermarked, amplified difference](results/final/figures/figure1.png)
@@ -226,6 +226,7 @@ Setting the image-loss weight to **0 until the message is learned** removed the 
 - 128×128 crops and 32-bit messages; no higher resolutions or longer messages.
 - The image-quality trade-off, ablations and loss-weighting comparison use a single seed.
 - The watermark is not perceptually optimised (no GAN or LPIPS loss), so faint blocks can show when zoomed in.
+- A second encoder (U-Net + squeeze-and-excitation) never learned the message (6 of 6 runs at chance), so whether the FGAS gain carries over to other architectures is untested. Unlike the first-attempt failures, these runs were not quiet: the encoder made large changes, but the message, injected only at the 16×16 bottleneck, reaches the output weakly after the skip connections of three upsampling stages. Injecting the message at every decoder stage is the natural next step.
 - In this setting the adaptive schedule itself adds nothing over its final mix; whether adaptation helps when the hardest attack changes during training is untested.
 
 ## Demo
