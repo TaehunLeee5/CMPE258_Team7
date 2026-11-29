@@ -24,9 +24,9 @@ Five seeds per method, all trained on a Colab Tesla T4, scored on 400 crops from
 
 - FGAS is ahead on the hardest attack, the average and full-message accuracy **on every seed**, at a cost of 0.8 dB of image quality.
 - The gain holds **beyond the training strength** (crop keeping only 50% of the image: 81.3% vs 71.5%), at **every image-quality level** we tried, and for **every FGAS setting** we varied.
-- A control run shows **where** the gain comes from: FGAS discovers that crop needs about 35% of training, instead of 14%.
+- FGAS discovers on its own that crop needs about 35% of training instead of 14%, and puts the extra practice there.
 
-![Uniform vs static mix vs FGAS, bit accuracy per attack](results/final/warm0/figures/method_bars.png)
+![Uniform vs FGAS: headline metrics, mean ± std over 5 seeds](results/final/warm0/figures/key_metrics.png)
 
 ## How it works
 
@@ -43,7 +43,6 @@ Five seeds per method, all trained on a Colab Tesla T4, scored on 400 crops from
 |---|---|
 | **Uniform** (baseline) | each of the 7 attacks with probability 1/7, all run |
 | **FGAS** (ours, [fgas.py](src/wm/fgas.py)) | every 2 epochs, measure bit accuracy per attack on held-out validation images, then set each attack's probability in proportion to its failure rate (1 − accuracy) |
-| **Static mix** (control) | FGAS's final mix (crop 0.345, noise 0.157, brightness 0.128, occlusion 0.125, jpeg 0.090, blur 0.082, resize 0.073), fixed from the start |
 
 FGAS's update, for K attacks with validation accuracy `acc_a`:
 
@@ -59,18 +58,17 @@ FGAS can be read as a cheap approximation of **distributionally robust optimisat
 
 All numbers below: DIV2K test set, mean ± sample std over 5 seeds (42–46), image-loss weight 200, 60 epochs. Raw runs, tables and figures are in [results/final/warm0/](results/final/warm0/).
 
-### Uniform vs static mix vs FGAS
+### Uniform vs FGAS
 
-| | Uniform | Static mix | FGAS |
-|---|---|---|---|
-| **Hardest attack (crop) bit accuracy** | 86.52 ± 2.38% | **94.07 ± 1.20%** | **94.05 ± 0.52%** |
-| Crop, whole message correct | 14.95 ± 7.32% | 50.45 ± 5.65% | 47.55 ± 1.97% |
-| Average over the 7 training attacks | 97.28 ± 0.38% | 98.29 ± 0.36% | 98.36 ± 0.06% |
-| Whole message correct, average | 73.93 ± 2.96% | 77.69 ± 3.16% | 78.31 ± 1.61% |
-| No attack (clean) | 99.89% | 99.86% | 99.89% |
-| PSNR | 36.17 ± 0.47 dB | 35.22 ± 0.30 dB | 35.37 ± 0.46 dB |
+![Uniform vs FGAS: headline metrics](results/final/warm0/figures/key_metrics.png)
 
-**Every run, one dot per seed.** The FGAS and static-mix runs sit well above every uniform run on crop; all other attacks stay near 98–100%.
+Both methods keep clean (no attack) bit accuracy at 99.89%. PSNR is 36.17 ± 0.47 dB for uniform and 35.37 ± 0.46 dB for FGAS. Full numbers: [main_comparison.md](results/final/warm0/main_comparison.md).
+
+**Bit accuracy per attack.** FGAS lifts crop, the hardest attack, by 7.5 pp; every other attack stays at 98–100% for both methods, including the two test-only attacks.
+
+![Uniform vs FGAS, bit accuracy per attack](results/final/warm0/figures/method_bars.png)
+
+**Every run, one dot per seed.** All five FGAS runs sit above all five uniform runs on crop.
 
 ![every run, one dot per seed](results/final/warm0/figures/per_run_strip.png)
 
@@ -94,11 +92,17 @@ All numbers below: DIV2K test set, mean ± sample std over 5 seeds (42–46), im
 
 Robustness passed by a wide margin. The watermark is 0.8 dB more visible than uniform's, over the 0.5 dB limit we set in advance, so we count the test as not passed. For scale: in our trade-off runs, uniform sampling gains only about 1.8 pp on the hardest attack per dB of image quality it gives up, so 0.8 dB would buy it roughly 1.4 pp, against FGAS's 7.5 pp.
 
-### Where does the gain come from?
+### Why not just train more on crop from the start?
 
-The static mix trains on FGAS's final attack mix from the start, with no adapting. It matches FGAS on every metric (paired difference on the hardest attack: −0.01 ± 1.03 pp; [static_vs_fgas_criterion.json](results/final/warm0/static_vs_fgas_criterion.json)).
+FGAS ends up giving crop about 35% of training batches instead of 14%. So we also trained a **static mix**: FGAS's final attack mix (crop 0.345, noise 0.157, brightness 0.128, occlusion 0.125, jpeg 0.090, blur 0.082, resize 0.073), fixed from the first batch, with no adapting ([hard_static_warm0.yaml](configs/hard_static_warm0.yaml), same 5 seeds).
 
-So the gain comes from **training much more on the hardest attack** (crop: about 35% of batches instead of 14%), and so does the image-quality cost. What FGAS contributes is **finding** that mix automatically, from validation failures, in a single run, without knowing in advance which attack is hardest or how much more practice it needs. The static mix was only available because FGAS had found it.
+| | Uniform | Static mix | FGAS |
+|---|---|---|---|
+| Hardest attack (crop) | 86.52 ± 2.38% | 94.07 ± 1.20% | 94.05 ± 0.52% |
+| Average over attacks | 97.28 ± 0.38% | 98.29 ± 0.36% | 98.36 ± 0.06% |
+| PSNR | 36.17 dB | 35.22 dB | 35.37 dB |
+
+The static mix matches FGAS (paired difference on the hardest attack: −0.01 ± 1.03 pp; [static_vs_fgas_criterion.json](results/final/warm0/static_vs_fgas_criterion.json)). So the gain comes from **training much more on the hardest attack**, and so does the image-quality cost. What FGAS contributes is **finding** that mix automatically, from validation failures, in a single run, without knowing in advance which attack is hardest or how much more practice it needs. The static mix was only possible because FGAS had found it.
 
 ![FGAS sampling probabilities over training, seed 42](results/final/warm0/figures/fgas_over_time.png)
 
@@ -108,15 +112,15 @@ FGAS moves crop from 14% to about 35% within the first few updates, taking batch
 
 ![severity sweep](results/final/warm0/figures/severity_sweep.png)
 
-| Attack (test only) | Uniform | Static mix | FGAS |
-|---|---|---|---|
-| Crop, keep 50% | 71.5% | 81.9% | 81.3% |
-| Crop, keep 35% | 57.1% | 63.4% | 62.7% |
-| Occlusion 55% | 87.8% | 88.8% | 88.7% |
-| Noise σ 0.2 | 87.0% | 84.2% | 85.5% |
-| Real JPEG quality 10 | 73.1% | 72.9% | 71.0% |
+| Attack (test only) | Uniform | FGAS |
+|---|---|---|
+| Crop, keep 50% | 71.5% | **81.3%** |
+| Crop, keep 35% | 57.1% | **62.7%** |
+| Occlusion 55% | 87.8% | **88.7%** |
+| Noise σ 0.2 | **87.0%** | 85.5% |
+| Real JPEG quality 10 | **73.1%** | 71.0% |
 
-The crop gain carries over to much harsher crops. The crop-heavy mixes give up 1.5–2.8 pp on very strong noise: the price of focusing on the worst attack instead of the average.
+The crop gain carries over to much harsher crops. FGAS gives up 1.5–2 pp on very strong noise and the harshest JPEG: the price of focusing on the worst attack instead of the average.
 
 ### At matched image quality
 
@@ -222,8 +226,10 @@ python scripts/aggregate_seeds.py $R/hard_static_warm0_s* $R/hard_fgas_warm0_s* 
     --criterion hard_static_warm0 hard_fgas_warm0
 python scripts/aggregate_seeds.py $R/hard_uniform_warm0_s* $R/hard_static_warm0_s* $R/hard_fgas_warm0_s* \
     --no-group --out $W/per_run
-python scripts/sweep.py --plot $R/hard_{uniform,static,fgas}_warm0_s*/sweep.csv --out $W/figures/severity_sweep.png
-python scripts/report_figures.py --hard-dir $W --out-dir $W/figures --only method_bars per_run_strip fgas_over_time
+python scripts/sweep.py --plot $R/hard_{uniform,fgas}_warm0_s*/sweep.csv --out $W/figures/severity_sweep.png
+python scripts/report_figures.py --hard-dir $W --out-dir $W/figures --only key_metrics method_bars per_run_strip \
+    --groups hard_uniform_warm0 hard_fgas_warm0
+python scripts/report_figures.py --hard-dir $W --out-dir $W/figures --only fgas_over_time
 python scripts/report_figures.py --out-dir results/final/figures --only pipeline
 python scripts/figure1.py --checkpoint $R/hard_fgas_warm0_s42/best.pt --split test --indices 0 150 300 \
     --out results/final/figures/figure1.png
