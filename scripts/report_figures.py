@@ -476,11 +476,12 @@ def trade_off(out_dir):
         plotted = True
         points.sort(key=lambda p: p[2]["psnr"][0])
         seeds = ", ".join(f"w{w}: n={n}" for w, n, _ in sorted(points))
+        legend = label if all(n == 1 for _, n, _ in points) else f"{label} ({seeds})"
         for ax, key in zip(axes, ("worst", "mean")):
             ax.errorbar([p[2]["psnr"][0] for p in points], [100 * p[2][key][0] for p in points],
                         xerr=[p[2]["psnr"][1] for p in points], yerr=[100 * p[2][key][1] for p in points],
                         color=color, marker="o", ms=7, mec=INK["surface"], mew=1.5, capsize=2,
-                        label=f"{label} ({seeds})")
+                        label=legend)
             for weight, _, stats in points:
                 ax.annotate(f"w{weight}", (stats["psnr"][0], 100 * stats[key][0]), fontsize=7.5,
                             xytext=(6, -12 if method == "hard_uniform" else 6), textcoords="offset points",
@@ -513,24 +514,25 @@ def ablations(out_dir):
     for ax, key, title in zip(axes, ("worst", "mean"), ("Hardest attack", "Average over training attacks")):
         values = [100 * variants[v][key] if variants[v] else None for v in names]
         known = [v for v in values if v is not None]
-        for method, ls in (("hard_uniform", "--"), ("hard_fgas", ":")):
+        for method, ls, color in (("hard_uniform", "--", COLORS["uniform"]), ("hard_fgas", ":", INK["primary"])):
             if refs[method]:
-                label, color = METHODS[method]
-                ax.axhline(100 * refs[method][key], color=color, ls=ls, lw=1.4,
-                           label=f"{label} (default, {100 * refs[method][key]:.2f})")
+                label = "Uniform" if method == "hard_uniform" else "FGAS, default settings"
+                ax.axhline(100 * refs[method][key], color=color, ls=ls, lw=1.6, label=label)
                 known.append(100 * refs[method][key])
         low, high = min(known), max(known)
         bottom, top = max(0.0, low - 0.25 * (high - low + 1)), min(100.5, high + 0.25 * (high - low + 1))
         ax.set_ylim(bottom, top)
         bars = ax.bar(range(len(names)), values, 0.6, color=COLORS["fgas"], **BAR)
-        ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], padding=3, fontsize=8.5, color=INK["primary"])
+        ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], label_type="center", fontsize=9,
+                     color=INK["surface"], fontweight="bold")
         ax.set_xticks(range(len(names)), [ABLATIONS[v] for v in names], rotation=20, ha="right")
         ax.set_ylabel("Bit accuracy (%)")
         ax.set_title(title, fontsize=10)
-        ax.legend(fontsize=7.5, loc="lower right")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, fontsize=9, loc="upper left", bbox_to_anchor=(0.01, 0.93), ncol=2)
     fig.suptitle("FGAS settings: every variant beats uniform on the hardest attack (seed 42, exploratory)",
                  fontsize=11, fontweight="bold", x=0.01, ha="left", color=INK["primary"])
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
     _save(fig, out_dir, "ablations")
 
 
