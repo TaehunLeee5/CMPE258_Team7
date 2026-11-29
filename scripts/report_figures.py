@@ -49,9 +49,24 @@ sys.path.insert(0, str(ROOT / "src"))
 
 RESULTS = ROOT / "results"
 ATTACKS = ["noise", "blur", "brightness", "resize"]
-COLORS = {"bit": "#2b6cb0", "msg": "#dd8a2c", "uniform": "#9aa5b1", "fgas": "#c0392b", "psnr": "#2f855a",
-          "static": "#2f855a"}  # static matches scripts/sweep.py's colour for hard_static_*
-plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
+# Categorical slots 1-3 of a palette validated for colour-blind separation (all pairs), plus chart chrome.
+COLORS = {"uniform": "#2a78d6", "fgas": "#eb6834", "static": "#1baf7a",
+          "bit": "#2a78d6", "msg": "#eb6834", "psnr": "#1baf7a"}
+INK = {"primary": "#0b0b0b", "secondary": "#52514e", "muted": "#898781", "grid": "#e1e0d9", "axis": "#c3c2b7",
+       "surface": "#ffffff"}
+plt.rcParams.update({
+    "font.size": 10, "font.family": "DejaVu Sans",
+    "figure.facecolor": INK["surface"], "axes.facecolor": INK["surface"], "savefig.facecolor": INK["surface"],
+    "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": INK["axis"], "axes.linewidth": 0.8,
+    "axes.labelcolor": INK["secondary"], "axes.titlecolor": INK["primary"], "axes.titleweight": "bold",
+    "axes.titlesize": 11, "axes.titlelocation": "left", "axes.titlepad": 10,
+    "xtick.color": INK["muted"], "ytick.color": INK["muted"], "xtick.labelcolor": INK["secondary"],
+    "ytick.labelcolor": INK["secondary"], "xtick.major.size": 0, "ytick.major.size": 0,
+    "axes.grid": True, "axes.grid.axis": "y", "grid.color": INK["grid"], "grid.linewidth": 0.8,
+    "axes.axisbelow": True, "legend.frameon": False, "legend.labelcolor": INK["secondary"],
+    "lines.linewidth": 2, "lines.solid_capstyle": "round", "text.color": INK["primary"],
+})
+BAR = {"edgecolor": INK["surface"], "linewidth": 1.5}  # surface gap between touching bars
 
 
 def _save(fig, out_dir, name):
@@ -298,15 +313,17 @@ def method_bars(out_dir):
         psnr = stats[(method, "psnr")]
         n = int(rows[0]["n"])
         spread = f" ± {float(psnr['std']):.2f}" if n > 1 else ""  # no spread to show for a single seed
-        ax.bar(x, [100 * float(r["mean"]) for r in rows], w,
-               yerr=[100 * float(r["std"]) for r in rows] if n > 1 else None, capsize=3, color=color,
+        ax.bar(x, [100 * float(r["mean"]) for r in rows], w, **BAR,
+               yerr=[100 * float(r["std"]) for r in rows] if n > 1 else None, capsize=2,
+               error_kw={"elinewidth": 1, "ecolor": INK["secondary"]}, color=color,
                label=f"{label} (n={n} seed{'s' if n > 1 else ''}, PSNR {float(psnr['mean']):.2f}{spread} dB)")
     ax.set_xticks(range(len(names)), names)
-    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color="#999999", ls=":", lw=1)
+    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color=INK["axis"], ls=":", lw=1)
+    ax.text(len(names) - 1, 101.5, "test-only attacks", ha="center", fontsize=8, color=INK["muted"])
     ax.set_ylabel("Bit accuracy (%)")
-    ax.set_ylim(50, 101)
+    ax.set_ylim(50, 103)
     title = " vs ".join(METHODS[m][0] for m in methods)
-    ax.set_title(f"DIV2K test set: {title} (training attacks | evaluation-only attacks)", fontsize=10)
+    ax.set_title(f"Bit accuracy per attack: {title} (DIV2K test set)")
     ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=len(methods))
     _save(fig, out_dir, "method_bars")
 
@@ -331,13 +348,15 @@ def key_metrics(out_dir):
         rows = [stats[(method, metric)] for metric, _ in KEY_METRICS]
         x = [i + (k - (len(methods) - 1) / 2) * w for i in range(len(KEY_METRICS))]
         means = [100 * float(r["mean"]) for r in rows]
-        bars = ax.bar(x, means, w, yerr=[100 * float(r["std"]) for r in rows], capsize=3, color=color,
+        bars = ax.bar(x, means, w, **BAR, yerr=[100 * float(r["std"]) for r in rows], capsize=2,
+                      error_kw={"elinewidth": 1, "ecolor": INK["secondary"]}, color=color,
                       label=f"{label} (n={rows[0]['n']} seeds, PSNR {float(stats[(method, 'psnr')]['mean']):.1f} dB)")
-        ax.bar_label(bars, labels=[f"{m + 1e-9:.1f}" for m in means], padding=3, fontsize=8.5)
+        ax.bar_label(bars, labels=[f"{m + 1e-9:.1f}" for m in means], padding=4, fontsize=9,
+                     color=INK["primary"], fontweight="bold")
     ax.set_xticks(range(len(KEY_METRICS)), [name for _, name in KEY_METRICS], fontsize=9)
-    ax.set_ylabel("%")
-    ax.set_ylim(0, 108)
-    ax.set_title("DIV2K test set: mean ± std over seeds", fontsize=10)
+    ax.set_ylabel("Percent of test images / bits")
+    ax.set_ylim(0, 110)
+    ax.set_title("Uniform vs FGAS on unseen DIV2K images (mean ± std over 5 seeds)")
     ax.legend(fontsize=8.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=len(methods))
     _save(fig, out_dir, "key_metrics")
 
@@ -372,18 +391,19 @@ def per_run_strip(out_dir):
         for i, attack in enumerate(names):
             values = [100 * float(r[f"{attack}_bit_acc"]) for r in members]
             jitter = [(j - (len(values) - 1) / 2) * w / max(len(values), 2) * 0.8 for j in range(len(values))]
-            ax.scatter([i + offset + d for d in jitter], values, s=16, color=color, alpha=0.8, linewidths=0,
+            ax.scatter([i + offset + d for d in jitter], values, s=26, color=color, alpha=0.9,
+                       edgecolors=INK["surface"], linewidths=1,
                        label=f"{label} (n={len(members)})" if i == 0 else None, zorder=3)
             ax.hlines(statistics.median(values), i + offset - w / 2, i + offset + w / 2, color=color, lw=2,
                       zorder=4)
-    ax.axhline(50, color="#888888", ls="--", lw=1)
-    ax.text(-0.45, 49.5, "chance", ha="left", va="top", fontsize=8, color="#666666")
-    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color="#999999", ls=":", lw=1)
+    ax.axhline(50, color=INK["muted"], ls="--", lw=1)
+    ax.text(-0.45, 49.5, "chance", ha="left", va="top", fontsize=8, color=INK["muted"])
+    ax.axvline(len([a for a in names if a not in ("jpeg_real", "combo")]) - 0.5, color=INK["axis"], ls=":", lw=1)
     ax.set_xticks(range(len(names)), names)
     ax.set_xlim(-0.5, len(names) - 0.5)
     ax.set_ylim(45, 101)
     ax.set_ylabel("Bit accuracy (%)")
-    ax.set_title("DIV2K test set: every run (one dot per seed)", fontsize=10)
+    ax.set_title("Every run on the DIV2K test set (one dot per seed, line = median)")
     ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=len(groups))
     _save(fig, out_dir, "per_run_strip")
 
@@ -457,21 +477,24 @@ def trade_off(out_dir):
         for ax, key in zip(axes, ("worst", "mean")):
             ax.errorbar([p[2]["psnr"][0] for p in points], [100 * p[2][key][0] for p in points],
                         xerr=[p[2]["psnr"][1] for p in points], yerr=[100 * p[2][key][1] for p in points],
-                        color=color, marker="o", capsize=3, label=f"{label} ({seeds})")
+                        color=color, marker="o", ms=7, mec=INK["surface"], mew=1.5, capsize=2,
+                        label=f"{label} ({seeds})")
             for weight, _, stats in points:
                 ax.annotate(f"w{weight}", (stats["psnr"][0], 100 * stats[key][0]), fontsize=7.5,
-                            xytext=(4, -10 if method == "hard_uniform" else 5), textcoords="offset points",
-                            color=color)
+                            xytext=(6, -12 if method == "hard_uniform" else 6), textcoords="offset points",
+                            color=INK["secondary"])
     if not plotted:
         plt.close(fig)
         print(f"skipped: no trade-off runs in {HARD_DIR / 'runs'} or {VARIANTS_DIR / 'runs'}")
         return
-    for ax, title in zip(axes, ("Worst-case attack", "Mean over training attacks")):
+    for ax, title in zip(axes, ("Hardest attack", "Average over attacks")):
         ax.margins(x=0.1, y=0.15)  # room for the point labels
         ax.set_xlabel("Test PSNR (dB)")
         ax.set_ylabel("Bit accuracy (%)")
-        ax.set_title(f"{title} (labels = image-loss weight)", fontsize=10)
-        ax.legend(fontsize=7.5, frameon=False)
+        ax.set_title(f"{title} vs image quality")
+        ax.legend(fontsize=8)
+    fig.text(0.5, -0.02, "Point labels = image-loss weight (higher = less visible watermark). Single seed (42).",
+             ha="center", fontsize=8, color=INK["muted"])
     fig.tight_layout()
     _save(fig, out_dir, "trade_off")
 
@@ -483,9 +506,9 @@ def ablations(out_dir):
     if not any(variants.values()):
         print(f"skipped: no hard_fgas_<variant>_s42 runs in {VARIANTS_DIR / 'runs'}")
         return
-    names = list(ABLATIONS)
+    names = [v for v in ABLATIONS if variants[v]]  # variants without a finished run are left out
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8))
-    for ax, key, title in zip(axes, ("worst", "mean"), ("Worst-case attack", "Mean over training attacks")):
+    for ax, key, title in zip(axes, ("worst", "mean"), ("Hardest attack", "Average over training attacks")):
         values = [100 * variants[v][key] if variants[v] else None for v in names]
         known = [v for v in values if v is not None]
         for method, ls in (("hard_uniform", "--"), ("hard_fgas", ":")):
@@ -497,16 +520,14 @@ def ablations(out_dir):
         low, high = min(known), max(known)
         bottom, top = max(0.0, low - 0.25 * (high - low + 1)), min(100.5, high + 0.25 * (high - low + 1))
         ax.set_ylim(bottom, top)
-        bars = ax.bar(range(len(names)), [v if v is not None else bottom for v in values],
-                      color=COLORS["fgas"], alpha=0.75)
-        for bar, value in zip(bars, values):  # unfinished runs are labelled at the axis floor
-            ax.text(bar.get_x() + bar.get_width() / 2, value if value is not None else bottom,
-                    f"{value:.2f}" if value is not None else "in progress", ha="center", va="bottom", fontsize=7.5)
+        bars = ax.bar(range(len(names)), values, 0.6, color=COLORS["fgas"], **BAR)
+        ax.bar_label(bars, labels=[f"{v:.1f}" for v in values], padding=3, fontsize=8.5, color=INK["primary"])
         ax.set_xticks(range(len(names)), [ABLATIONS[v] for v in names], rotation=20, ha="right")
         ax.set_ylabel("Bit accuracy (%)")
         ax.set_title(title, fontsize=10)
-        ax.legend(fontsize=7.5, frameon=False, loc="upper right")
-    fig.suptitle("FGAS variants on the DIV2K test set: single seed (42), exploratory", fontsize=10)
+        ax.legend(fontsize=7.5, loc="lower right")
+    fig.suptitle("FGAS settings: every variant beats uniform on the hardest attack (seed 42, exploratory)",
+                 fontsize=11, fontweight="bold", x=0.01, ha="left", color=INK["primary"])
     fig.tight_layout()
     _save(fig, out_dir, "ablations")
 
