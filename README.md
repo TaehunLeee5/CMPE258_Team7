@@ -192,7 +192,7 @@ Setting the image-loss weight to **0 until the message is learned** removed the 
 
 ## Reproduce
 
-**Official numbers come from Google Colab with a T4 GPU** via [notebooks/checkin3_colab.ipynb](notebooks/checkin3_colab.ipynb): it downloads the data, runs any list of jobs, writes everything to Google Drive and resumes after a disconnect. Add these jobs, set `MY_JOBS`, run, then run the severity-sweep cell:
+**Official numbers come from Google Colab with a T4 GPU** via [notebooks/train_colab.ipynb](notebooks/train_colab.ipynb): it downloads the data, runs any list of jobs, writes everything to Google Drive and resumes after a disconnect. Its job table already contains the runs below; set `MY_JOBS` and run all:
 
 ```python
 for seed in (42, 43, 44, 45, 46):
@@ -235,7 +235,17 @@ python scripts/figure1.py --checkpoint $R/hard_fgas_warm0_s42/best.pt --split te
     --out results/final/figures/figure1.png
 ```
 
-The trade-off and ablation runs use `configs/hard_{uniform,fgas}.yaml` with `--set train.image_loss_weight=100|400` and `configs/hard_fgas_{floor002,floor010,int1,int5,p2}.yaml`; their tables are built with `aggregate_seeds.py --no-group` and `report_figures.py --only trade_off ablations`.
+The trade-off and ablation runs (seed 42) use `configs/hard_{uniform,fgas}.yaml` with `--set train.image_loss_weight=100|400` and `configs/hard_fgas_{floor002,floor010,int1,int5,p2}.yaml`; all of them, with the weight-200 references, are in `results/final/variants/runs/`:
+
+```bash
+V=results/final/variants
+python scripts/aggregate_seeds.py $V/runs/hard_*_w*_s42 $V/runs/hard_uniform_s42 $V/runs/hard_fgas_s42 --no-group --out $V/trade_off
+python scripts/aggregate_seeds.py $V/runs/hard_fgas_{floor,int,p2}*_s42 $V/runs/hard_uniform_s42 $V/runs/hard_fgas_s42 \
+    --no-group --out $V/ablations
+python scripts/report_figures.py --hard-dir $V --variants-dir $V --out-dir $V/figures --only trade_off ablations
+```
+
+**Figures for slides** (per-seed gains, FGAS attack mix, crop accuracy over training, crop severity, sampling vs loss weighting, run reliability): `python scripts/presentation_figures.py` writes them to [results/final/figures/](results/final/figures/).
 
 Any config value can be overridden with `--set key=value`. `--set data.synthetic=true train.epochs=2 data.test=null` runs a quick smoke test without downloading anything. Each run writes `config.yaml`, `run_info.json` (git commit, GPU, seed), `metrics.csv` (per-epoch accuracy per attack, PSNR, sampling probabilities), `best.pt`, `last.pt` (for resuming), `best_test_eval.json` and, for FGAS, `fgas_history.json`.
 
@@ -244,15 +254,15 @@ Any config value can be overridden with `--set key=value`. `--set data.synthetic
 ```
 configs/     hard_base.yaml (benchmark), hard_{uniform,fgas,static}_warm0.yaml (main result),
              hard_fgas_lossweight_warm0.yaml, hard_{uniform,fgas}.yaml + hard_fgas_*.yaml (trade-off, ablations),
-             baseline.yaml and others (early DIV2K development setup)
+             hard_*_unet.yaml (future work), baseline.yaml (shared defaults), archive/ (earlier stages)
 src/wm/      data, messages, models (incl. optional U-Net + squeeze-and-excitation encoder), attacks,
              metrics, evaluate, fgas, trainer, demo
-scripts/     download/prepare/validate data, train, evaluate, sweep, aggregate_seeds, report_figures, figure1
-notebooks/   checkin3_colab.ipynb (training runs on Colab), demo_colab.ipynb (Gradio demo),
-             checkin2_colab.ipynb (early DIV2K baseline)
+scripts/     download/prepare/validate data, train, evaluate, sweep, aggregate_seeds,
+             report_figures, presentation_figures, figure1
+notebooks/   train_colab.ipynb (training runs on Colab), demo_colab.ipynb (Gradio demo), archive/ (earlier stages)
 tests/       pytest suite: shapes, gradients, attacks, metrics, FGAS, configs, training loop, figures, demo
-results/     final/warm0 (main result), final/variants (trade-off, ablations), final/main (earlier 5-seed attempt),
-             final/figures; results/ and results/checkin3/ hold earlier development runs
+results/     final/warm0 (main result), final/variants (trade-off, ablations), final/main (first 5-seed attempt),
+             final/figures (pipeline, Figure 1, slide figures), archive/ (development history, see its README)
 ```
 
 ## Team contributions
